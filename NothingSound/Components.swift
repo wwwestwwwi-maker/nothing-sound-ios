@@ -51,7 +51,7 @@ struct TrackRow: View {
         } label: {
             HStack(spacing: 12) {
                 ZStack {
-                    ArtworkView(url: track.artworkLarge)
+                    ArtworkView(url: track.artworkSmall ?? track.artworkLarge)
                     if isCurrent {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Color.black.opacity(0.45))
@@ -72,6 +72,15 @@ struct TrackRow: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
+                if track.isPreview {
+                    Text("30 СЕК")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .tracking(0.8)
+                        .foregroundStyle(theme.onRed)
+                        .padding(.horizontal, 7)
+                        .frame(height: 18)
+                        .background(Capsule().fill(theme.red))
+                }
                 if library.isFavorite(track) {
                     Image(systemName: "heart.fill")
                         .font(.system(size: 13))
@@ -101,7 +110,7 @@ struct TrackRow: View {
             }
             if let url = URL(string: track.permalinkURL), !track.permalinkURL.isEmpty {
                 Link(destination: url) {
-                    Label("Открыть на SoundCloud", systemImage: "arrow.up.right.square")
+                    Label("Открыть оригинал · \(track.source.label)", systemImage: "arrow.up.right.square")
                 }
             }
         }
@@ -114,7 +123,14 @@ struct TrackRow: View {
         var parts = [track.artist]
         if let plays = Fmt.count(track.playbackCount) { parts.append("▶ \(plays)") }
         if let likes = Fmt.count(track.likesCount) { parts.append("♥ \(likes)") }
-        if track.isEmbedOnly { parts.append("по ссылке") }
+        switch track.source {
+        case .catalog:
+            if let genre = track.genre, !genre.isEmpty { parts.append(genre) }
+        case .deezer:
+            parts.append("превью")
+        case .soundcloud:
+            if track.isEmbedOnly { parts.append("по ссылке") }
+        }
         return parts.joined(separator: "  ·  ")
     }
 }
@@ -132,7 +148,18 @@ struct TrackCard: View {
             player.play(track: track, in: queue.isEmpty ? [track] : queue)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                ArtworkView(url: track.artworkLarge, size: 132, corner: 14)
+                ZStack(alignment: .topTrailing) {
+                    ArtworkView(url: track.artworkLarge, size: 132, corner: 14)
+                    if track.isPreview {
+                        Text("30 СЕК")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(theme.onRed)
+                            .padding(.horizontal, 7)
+                            .frame(height: 18)
+                            .background(Capsule().fill(theme.red))
+                            .padding(8)
+                    }
+                }
                 Text(track.title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(player.current?.id == track.id ? theme.red : theme.text)
@@ -173,27 +200,69 @@ struct Chip: View {
     }
 }
 
-// MARK: - "Connect API" empty state / banner
+// MARK: - Optional SoundCloud keys note (never blocks the app)
 
-struct ConnectCard: View {
+struct OptionalKeysCard: View {
     let theme: NTheme
-    let onConnect: () -> Void
+    let onOpenSettings: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            DotRing(progress: 0.3, dots: 36, color: theme.text,
-                    dimColor: theme.faint.opacity(0.6))
-                .frame(width: 84, height: 84)
-            Text("Поиск и стримы внутри приложения работают через официальный SoundCloud API — для этого нужны твои Client ID и Client Secret.")
-                .font(.system(size: 15))
-                .foregroundStyle(theme.text)
-            Text("Без ключей можно слушать по ссылке через официальный плеер SoundCloud и собирать локальную библиотеку.")
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "SoundCloud · необязательно", theme: theme)
+            Text("Каталог полных треков и хиты-превью работают без ключей. Свои ключи SoundCloud API нужны только для поиска внутри SoundCloud — если захочешь, добавь их в Настройках.")
                 .font(.system(size: 13))
                 .foregroundStyle(theme.muted)
-            PillButton(title: "Подключить SoundCloud API", icon: "key.fill",
-                       filled: true, red: true, theme: theme, action: onConnect)
+            Button {
+                haptic(.light)
+                onOpenSettings()
+            } label: {
+                MonoLabel(text: "Открыть настройки", color: theme.red)
+            }
+            .buttonStyle(.plain)
         }
-        .padding(20)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(theme.surface))
+    }
+}
+
+// MARK: - Nothing-style loading / error states
+
+/// Pulsing dot ring while a catalog loads (Audius can take a while).
+struct DotLoadingView: View {
+    let theme: NTheme
+    var text: String = "Загружаю…"
+
+    var body: some View {
+        VStack(spacing: 16) {
+            TimelineView(.animation(minimumInterval: 0.05)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                let pulse = 0.5 + 0.5 * sin(t * 2.2)
+                DotRing(progress: 0.15 + 0.7 * pulse, dots: 36,
+                        color: theme.text, dimColor: theme.faint.opacity(0.6))
+                    .frame(width: 84, height: 84)
+                    .scaleEffect(0.94 + 0.06 * pulse)
+            }
+            MonoLabel(text: text, size: 11, color: theme.muted)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 34)
+    }
+}
+
+struct CatalogErrorCard: View {
+    let message: String
+    let theme: NTheme
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(message)
+                .font(.system(size: 14))
+                .foregroundStyle(theme.red)
+            PillButton(title: "Повторить", icon: "arrow.clockwise", theme: theme, action: onRetry)
+        }
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(theme.surface))
     }

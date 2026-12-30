@@ -91,9 +91,9 @@ final class PlayerManager: ObservableObject {
         activateAudioSession()
 
         playTask = Task { [weak self] in
-            guard let self, let api = self.api else { return }
+            guard let self else { return }
             do {
-                let url = try await api.streamURL(for: track)
+                let url = try await self.resolveStreamURL(for: track)
                 guard !Task.isCancelled else { return }
                 let item = AVPlayerItem(url: url)
                 self.replaceItem(item)
@@ -110,6 +110,20 @@ final class PlayerManager: ObservableObject {
                     ?? "Не удалось воспроизвести трек."
             }
         }
+    }
+
+    /// Catalog/Deezer tracks carry a direct stream URL and play with no
+    /// keys; SoundCloud tracks go through the official API as before.
+    private func resolveStreamURL(for track: SCTrack) async throws -> URL {
+        if track.source == .deezer,
+           let fresh = await CatalogAPI.deezerFreshPreview(trackID: track.id) {
+            return fresh // preview URLs are signed and expire
+        }
+        if let direct = track.streamURLString, let url = URL(string: direct) {
+            return url
+        }
+        guard let api else { throw SCError.noCredentials }
+        return try await api.streamURL(for: track)
     }
 
     private func replaceItem(_ item: AVPlayerItem) {

@@ -1,9 +1,25 @@
 import Foundation
 import Security
 
-// MARK: - SoundCloud models (official API, api.soundcloud.com)
-// IDs are URNs now ("soundcloud:tracks:123"); older payloads may carry a
-// plain number, so `id` decodes from either.
+// MARK: - Track model (all sources)
+// SoundCloud IDs are URNs now ("soundcloud:tracks:123"); older payloads may
+// carry a plain number, so `id` decodes from either. Catalog (Audius) and
+// Deezer tracks carry prefixed ids ("audius:…", "deezer:…") and a direct
+// stream URL, so they play with no API keys at all.
+
+enum TrackSource: String, Codable {
+    case catalog    // Audius open catalog, full tracks, no keys
+    case deezer     // Deezer chart/search, 30-second previews, no keys
+    case soundcloud // official SoundCloud API (optional own keys) / embed link
+
+    var label: String {
+        switch self {
+        case .catalog: return "Audius"
+        case .deezer: return "Deezer"
+        case .soundcloud: return "SoundCloud"
+        }
+    }
+}
 
 struct SCTrack: Codable, Identifiable, Equatable, Hashable {
     var id: String
@@ -17,24 +33,42 @@ struct SCTrack: Codable, Identifiable, Equatable, Hashable {
     var likesCount: Int?
     var genre: String?
     var access: String? // "playable" / "preview" / "blocked"
+    var source: TrackSource = .soundcloud
+    /// Direct stream URL for catalog/Deezer tracks (no keys needed).
+    var streamURLString: String?
+    var artworkLargeURLString: String?
 
-    /// True for tracks saved from a pasted link without API keys:
-    /// they play through the official embed player, not AVPlayer.
-    var isEmbedOnly: Bool { !id.hasPrefix("soundcloud:tracks:") && Int(id) == nil }
+    /// True for SoundCloud tracks saved from a pasted link without API
+    /// keys: they play through the official embed player, not AVPlayer.
+    var isEmbedOnly: Bool {
+        source == .soundcloud && !id.hasPrefix("soundcloud:tracks:") && Int(id) == nil
+    }
+
+    var isPreview: Bool { source == .deezer }
 
     var durationSeconds: Double { Double(durationMs) / 1000 }
 
     var artworkLarge: URL? {
+        if let artworkLargeURLString { return URL(string: artworkLargeURLString) }
         guard let artworkURL else { return nil }
-        // SoundCloud artwork URLs end with "-large.jpg"; ask for a bigger one.
-        let big = artworkURL.replacingOccurrences(of: "-large", with: "-t500x500")
-        return URL(string: big)
+        if source == .soundcloud {
+            // SoundCloud artwork URLs end with "-large.jpg"; ask for bigger.
+            let big = artworkURL.replacingOccurrences(of: "-large", with: "-t500x500")
+            return URL(string: big)
+        }
+        return URL(string: artworkURL)
+    }
+
+    var artworkSmall: URL? {
+        artworkURL.flatMap { URL(string: $0) }
     }
 
     init(id: String, title: String, artist: String, artistURL: String? = nil,
          permalinkURL: String, artworkURL: String? = nil, durationMs: Int = 0,
          playbackCount: Int? = nil, likesCount: Int? = nil,
-         genre: String? = nil, access: String? = nil) {
+         genre: String? = nil, access: String? = nil,
+         source: TrackSource = .soundcloud, streamURLString: String? = nil,
+         artworkLargeURLString: String? = nil) {
         self.id = id
         self.title = title
         self.artist = artist
@@ -46,6 +80,9 @@ struct SCTrack: Codable, Identifiable, Equatable, Hashable {
         self.likesCount = likesCount
         self.genre = genre
         self.access = access
+        self.source = source
+        self.streamURLString = streamURLString
+        self.artworkLargeURLString = artworkLargeURLString
     }
 
     // API payload shape
@@ -59,6 +96,7 @@ struct SCTrack: Codable, Identifiable, Equatable, Hashable {
         // local storage keys (our own JSON in Documents)
         case artist, artistURL, permalinkURL, artworkURL, durationMs
         case playbackCount, likesCount
+        case source, streamURLString, artworkLargeURLString
     }
 
     init(from decoder: Decoder) throws {
@@ -91,6 +129,11 @@ struct SCTrack: Codable, Identifiable, Equatable, Hashable {
             ?? (try? c.decode(Int.self, forKey: .likesCount))
         genre = try? c.decode(String.self, forKey: .genre)
         access = try? c.decode(String.self, forKey: .access)
+        // Fields added in 1.1.0: old library JSON (v1.0.0) has none of
+        // them, so decodeIfPresent with defaults — never wipe the library.
+        source = ((try? c.decodeIfPresent(TrackSource.self, forKey: .source)) ?? nil) ?? .soundcloud
+        streamURLString = try? c.decodeIfPresent(String.self, forKey: .streamURLString)
+        artworkLargeURLString = try? c.decodeIfPresent(String.self, forKey: .artworkLargeURLString)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -106,6 +149,9 @@ struct SCTrack: Codable, Identifiable, Equatable, Hashable {
         try c.encodeIfPresent(likesCount, forKey: .likesCount)
         try c.encodeIfPresent(genre, forKey: .genre)
         try c.encodeIfPresent(access, forKey: .access)
+        try c.encode(source, forKey: .source)
+        try c.encodeIfPresent(streamURLString, forKey: .streamURLString)
+        try c.encodeIfPresent(artworkLargeURLString, forKey: .artworkLargeURLString)
     }
 
     /// Placeholder for a pasted SoundCloud link (no API keys yet).

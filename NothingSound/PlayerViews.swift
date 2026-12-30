@@ -160,7 +160,9 @@ struct FullPlayerView: View {
     }
 
     private func metaLine(_ track: SCTrack) -> String? {
-        var parts: [String] = []
+        var parts: [String] = [track.isPreview
+            ? "\(track.source.label) · превью 30 сек"
+            : track.source.label]
         if let genre = track.genre, !genre.isEmpty { parts.append(genre) }
         if let plays = Fmt.count(track.playbackCount) { parts.append("▶ \(plays)") }
         if let likes = Fmt.count(track.likesCount) { parts.append("♥ \(likes)") }

@@ -6,11 +6,20 @@ enum SearchKind: String, CaseIterable {
     case playlists = "Плейлисты"
 }
 
+/// Search source. Catalog and hits need no keys; SoundCloud search
+/// needs the optional own keys, pasted links always work.
+enum SearchSource: String, CaseIterable {
+    case catalog = "Каталог"
+    case hits = "Хиты · 30 сек"
+    case soundcloud = "SoundCloud"
+}
+
 struct SearchView: View {
     @Binding var selectedTab: Int
     @Environment(\.nTheme) private var theme
     @EnvironmentObject private var api: SoundCloudAPI
     @State private var query = ""
+    @State private var source: SearchSource = .catalog
     @State private var kind: SearchKind = .tracks
     @State private var tracks: [SCTrack] = []
     @State private var users: [SCUser] = []
@@ -28,19 +37,23 @@ struct SearchView: View {
                     .padding(.top, 8)
                 MonoLabel(text: "Поиск", size: 13, color: theme.muted)
 
-                if !api.hasCredentials {
-                    ConnectCard(theme: theme) { selectedTab = 3 }
+                sourceChips
+
+                if source == .soundcloud && !api.hasCredentials {
                     LinkPasteCard()
+                    OptionalKeysCard(theme: theme) { selectedTab = 3 }
                 } else {
                     searchField
-                    HStack(spacing: 8) {
-                        ForEach(SearchKind.allCases, id: \.self) { item in
-                            Chip(title: item.rawValue, selected: kind == item, theme: theme) {
-                                kind = item
-                                scheduleSearch()
+                    if source == .soundcloud {
+                        HStack(spacing: 8) {
+                            ForEach(SearchKind.allCases, id: \.self) { item in
+                                Chip(title: item.rawValue, selected: kind == item, theme: theme) {
+                                    kind = item
+                                    scheduleSearch()
+                                }
                             }
+                            Spacer()
                         }
-                        Spacer()
                     }
                     results
                 }
@@ -51,6 +64,22 @@ struct SearchView: View {
         .background(theme.bg)
         .sheet(item: $selectedUser) { user in ArtistSheet(user: user) }
         .sheet(item: $selectedPlaylist) { playlist in PlaylistSheet(playlist: playlist) }
+    }
+
+    private var sourceChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(SearchSource.allCases, id: \.self) { item in
+                    Chip(title: item.rawValue, selected: source == item, theme: theme) {
+                        source = item
+                        tracks = []; users = []; playlists = []
+                        error = nil
+                        scheduleSearch()
+                    }
+                }
+            }
+            .padding(.horizontal, 2)
+        }
     }
 
     private var searchField: some View {
@@ -83,29 +112,44 @@ struct SearchView: View {
     @ViewBuilder
     private var results: some View {
         if loading {
-            HStack { Spacer(); ProgressView().tint(theme.red); Spacer() }
-                .padding(.vertical, 30)
+            DotLoadingView(theme: theme,
+                           text: source == .catalog
+                               ? "Ищу в каталоге · может занять до минуты"
+                               : "Ищу…")
         } else if let error {
-            Text(error)
-                .font(.system(size: 14))
-                .foregroundStyle(theme.red)
-                .padding(.vertical, 10)
+            CatalogErrorCard(message: error, theme: theme) {
+                scheduleSearch(debounce: false)
+            }
         } else if query.trimmingCharacters(in: .whitespaces).isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(text: "Быстрый поиск", theme: theme)
+                SectionLabel(text: source == .hits
+                             ? "Хиты · превью 30 секунд"
+                             : "Быстрый поиск", theme: theme)
                 FlowChips(items: ["lofi", "phonk", "electronic", "hip-hop",
                                   "rock", "jazz", "ambient", "house", "techno"],
                           theme: theme) { value in
                     query = value
                 }
+                if source == .catalog {
+                    Text("Каталог — полные треки без ключей. Хиты — превью по 30 секунд.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.muted)
+                        .padding(.top, 4)
+                }
+            }
+        } else if source != .soundcloud || kind == .tracks {
+            if tracks.isEmpty {
+                emptyText(source == .hits
+                          ? "В хитах ничего не нашлось."
+                          : "Треков не нашлось.")
+            }
+            ForEach(tracks) { track in
+                TrackRow(track: track, queue: tracks)
             }
         } else {
             switch kind {
             case .tracks:
-                if tracks.isEmpty { emptyText("Треков не нашлось.") }
-                ForEach(tracks) { track in
-                    TrackRow(track: track, queue: tracks)
-                }
+                EmptyView()
             case .users:
                 if users.isEmpty { emptyText("Артистов не нашлось.") }
                 ForEach(users) { user in
@@ -191,8 +235,13 @@ struct SearchView: View {
     private func scheduleSearch(debounce: Bool = true) {
         searchTask?.cancel()
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = source
         let kind = kind
         guard !query.isEmpty else {
+            loading = false
+            return
+        }
+        if source == .soundcloud && !api.hasCredentials {
             loading = false
             return
         }
@@ -204,10 +253,17 @@ struct SearchView: View {
             loading = true
             error = nil
             do {
-                switch kind {
-                case .tracks: tracks = try await api.searchTracks(query: query)
-                case .users: users = try await api.searchUsers(query: query)
-                case .playlists: playlists = try await api.searchPlaylists(query: query)
+                switch source {
+                case .catalog:
+                    tracks = try await CatalogAPI.searchCatalog(query: query)
+                case .hits:
+                    tracks = try await CatalogAPI.deezerSearch(query: query)
+                case .soundcloud:
+                    switch kind {
+                    case .tracks: tracks = try await api.searchTracks(query: query)
+                    case .users: users = try await api.searchUsers(query: query)
+                    case .playlists: playlists = try await api.searchPlaylists(query: query)
+                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }

@@ -17,9 +17,9 @@ struct SettingsView: View {
                     .padding(.top, 8)
                 MonoLabel(text: "Настройки", size: 13, color: theme.muted)
 
-                apiCard
                 appearanceCard
                 aboutCard
+                apiCard
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 120)
@@ -33,17 +33,17 @@ struct SettingsView: View {
     private var apiCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                SectionLabel(text: "SoundCloud API", theme: theme)
+                SectionLabel(text: "SoundCloud API · необязательно", theme: theme)
                 Spacer()
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(api.hasCredentials ? Color.green : theme.red)
+                        .fill(api.hasCredentials ? Color.green : theme.muted)
                         .frame(width: 8, height: 8)
-                    MonoLabel(text: api.hasCredentials ? "ключи сохранены" : "нет ключей",
+                    MonoLabel(text: api.hasCredentials ? "ключи сохранены" : "без ключей всё работает",
                               size: 10, color: theme.muted)
                 }
             }
-            Text("Поиск и стримы внутри приложения идут через официальный API SoundCloud и требуют твои собственные ключи. Взять их: soundcloud.com/you/apps — зарегистрируй приложение (сейчас это доступно на тарифе Artist Pro), скопируй Client ID и Client Secret сюда. Ключи хранятся только в Keychain на этом телефоне.")
+            Text("Приложение работает без ключей: каталог полных треков и хиты-превью уже на главной. Ключи нужны только для поиска внутри SoundCloud через его официальный API. Если захочешь: soundcloud.com/you/apps — зарегистрируй приложение (сейчас это доступно на тарифе Artist Pro), скопируй Client ID и Client Secret сюда. Ключи хранятся только в Keychain на этом телефоне.")
                 .font(.system(size: 13))
                 .foregroundStyle(theme.muted)
             if let url = URL(string: "https://soundcloud.com/you/apps") {
@@ -134,7 +134,7 @@ struct SettingsView: View {
         Task {
             do {
                 try await api.testConnection()
-                status = "Подключено. Поиск и стримы работают."
+                status = "Подключено. Поиск внутри SoundCloud работает."
                 statusIsError = false
                 clientSecret = ""
                 hapticSuccess()
@@ -169,7 +169,7 @@ struct SettingsView: View {
     private var aboutCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(text: "О приложении", theme: theme)
-            Text("Nothing Sound 1.0.0 — музыкальный клиент в стиле Nothing UI поверх официального SoundCloud API. Без ключей: слушай по ссылке через официальный плеер SoundCloud, собирай избранное и свои плейлисты локально. С ключами: поиск, подборки по жанрам и стрим прямо в приложении, с фоновым воспроизведением.")
+            Text("Nothing Sound 1.1.0 — музыкальный сервис в стиле Nothing UI, работает без ключей: каталог полных треков Audius, хиты-превью Deezer по 30 секунд и ссылки SoundCloud через официальный плеер. Необязательно: свои ключи SoundCloud API добавляют поиск внутри SoundCloud. Избранное, история и плейлисты хранятся локально, музыка играет в фоне.")
                 .font(.system(size: 13))
                 .foregroundStyle(theme.muted)
             MonoLabel(text: "com.tima.nothingsound", size: 10, color: theme.faint)
