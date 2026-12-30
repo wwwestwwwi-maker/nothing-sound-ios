@@ -1,0 +1,8 @@
+build/
+Payload/
+*.ipa
+*.xcodeproj
+NothingSound/Assets.xcassets/
+NothingSound/Info.plist
+.DS_Store
+xcuserdata/
